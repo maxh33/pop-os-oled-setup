@@ -10,6 +10,102 @@ Real-time Portuguese transcription of university lectures using OBS Studio + Loc
 
 ---
 
+## Alternativa sem CUDA: RX 6400 + whisper.cpp Vulkan (28/11/2026)
+
+**Status: funcionando.** É o caminho em uso enquanto a A2000 estiver fora. O restante deste documento (OBS +
+LocalVocal em CUDA) fica como referência para quando houver GPU NVIDIA estável.
+
+### Por que mudou
+
+O PC reiniciava a seco sempre que o LocalVocal abria um contexto CUDA na A2000; sem a placa, só com a RX 6400,
+ficou estável por mais de 8 h ([doc 35](35-nvidia-upgrade-black-screen-recovery.md)). O plugin instalado é o build
+NVIDIA, então a transcrição saiu do OBS: o `whisper.cpp` com backend Vulkan roda em contêiner e usa a RX 6400.
+
+| Item | Antes | Agora |
+|---|---|---|
+| Motor | obs-localvocal (Whisper em CUDA) | whisper.cpp (Vulkan, driver RADV do Mesa) |
+| GPU | RTX A2000 | RX 6400 4 GB (RDNA2, sem ROCm) |
+| Modelo | Large V3 Portuguese Fsicoli, ~2,9 GB | `large-v3-turbo` quantizado q5_0, ~550 MB |
+| Captura | fonte de áudio no OBS | `parec` no monitor do sink `lecture_capture` |
+| Saída | SRT/VTT do plugin | SRT + WAV do `aula-transcrever.py` |
+
+Não precisa do OBS.
+
+Preparo (uma vez, sem `sudo`):
+
+```bash
+mkdir -p ~/whisper-vulkan/models && cd ~/whisper-vulkan
+docker build -t whisper-vulkan - < <repo>/configs/obs/whisper-vulkan.Dockerfile
+curl -fL -o models/ggml-large-v3-turbo-q5_0.bin \
+  https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
+install -m 755 <repo>/configs/obs/aula-transcrever.py ~/.local/bin/
+```
+
+Na aula, em dois terminais, e depois dar play no vídeo:
+
+```bash
+lecture-capture.sh
+aula-transcrever.py <repo-das-aulas>/<disciplina>/aulas/NOME-DATA
+```
+
+`Ctrl+C` no segundo encerra a captura e transcreve o resto. Saída: `NOME-DATA.srt` (gravado a cada bloco de até
+29 s) e `NOME-DATA.wav` (cerca de 115 MB por hora, apagar depois de conferir). Os horários contam o tempo de
+captura, não o do vídeo.
+
+Para reprocessar uma gravação (WAV 16 kHz, mono, 16 bits), gerando outro nome de saída:
+
+```bash
+aula-transcrever.py <repo-das-aulas>/<disciplina>/aulas/NOME-DATA-v2 --wav NOME-DATA.wav
+```
+
+### Como o script funciona
+
+- Corta o áudio no ponto mais silencioso entre 20 e 29 s, para o bloco caber na janela de 30 s do Whisper.
+- Pula blocos mudos (vídeo pausado), evitando alucinação em silêncio.
+- Um bloco que falha é reportado e a captura continua; o trecho pode ser refeito a partir do WAV.
+- Recusa sobrescrever SRT ou WAV existentes.
+- `Ctrl+C` encerra só a captura; o que já foi gravado ainda é transcrito.
+- Cada bloco roda em `docker run --rm --network none`, com modelo e áudio montados somente leitura.
+
+### Depois da aula: SRT para texto limpo
+
+Com os scripts do repositório `VTT-to-Insights`:
+
+```bash
+python3 <VTT-to-Insights>/scripts/srt_to_vtt.py NOME-DATA.srt --output aula-NN-DDmes.vtt
+python3 <VTT-to-Insights>/scripts/vtt_clean.py aula-NN-DDmes.vtt --output aula-NN-DDmes_clean.txt
+```
+
+### Resultados (28/11/2026)
+
+| Teste | Resultado |
+|---|---|
+| Benchmark, 30 min de áudio em português | 152 s de processamento (cerca de 12x o tempo real), 0 fallbacks |
+| Ao vivo | 2,6 a 2,9 s por bloco, sem fila |
+| Aula de 07/11 (WAV de 2 h 38 min) | SRT com 1766 legendas, convertido em `_clean.txt` |
+| Aula de 14/11 (WAV de 3 h 30 min) | SRT com 1997 legendas, convertido em `_clean.txt` |
+
+A qualidade do texto não foi comparada formalmente (sem WER) com o modelo usado no CUDA.
+
+Versões testadas, para reproduzir (o Dockerfile clona o `master`, sem fixar versão):
+
+- whisper.cpp: commit `79b11911d9d38c4be2fc7dc8b4efeff3324c090f` (26/11/2026)
+- modelo `ggml-large-v3-turbo-q5_0.bin`, SHA-256
+  `394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2`
+
+Teste do script (sem GPU nem Docker): `python3 configs/obs/test_aula_transcrever.py`.
+
+### Problemas
+
+| Sintoma | Verificar |
+|---|---|
+| `saída já existe` | usar outro nome; o script não sobrescreve |
+| Só blocos mudos, SRT vazio | `lecture-capture.sh` rodando e o Brave tocando em `lecture_capture` |
+| `BLOCO FALHOU` | `docker images whisper-vulkan`, modelo em `~/whisper-vulkan/models/` e acesso a `/dev/dri` |
+| Confirmar a GPU usada | o log do `whisper-cli` (sem `-np`) deve citar `AMD Radeon RX 6400 (RADV NAVI24)` |
+
+---
+
 ## Prerequisites
 
 - Pop!_OS 24.04 with NVIDIA drivers installed (see [HARDWARE.md](../HARDWARE.md))

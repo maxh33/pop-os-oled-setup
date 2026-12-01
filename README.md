@@ -55,7 +55,7 @@ paplay /usr/share/sounds/freedesktop/stereo/complete.oga
 | [14-lg-buddy-setup.md](docs/14-lg-buddy-setup.md) | LG Buddy TV companion app |
 | [15-wakatime-setup.md](docs/15-wakatime-setup.md) | WakaTime terminal & REPL tracking |
 | [16-certificado-digital-setup.md](docs/16-certificado-digital-setup.md) | Certificado digital A1 (ICP-Brasil) no Brave/Chromium |
-| [17-obs-localvocal-transcription.md](docs/17-obs-localvocal-transcription.md) | OBS LocalVocal — Portuguese classroom transcription (Whisper Large V3, CUDA) |
+| [17-obs-localvocal-transcription.md](docs/17-obs-localvocal-transcription.md) | Transcrição de aulas: whisper.cpp Vulkan na RX 6400 (atual, sem CUDA) e OBS LocalVocal em CUDA (referência) |
 | [18-wsl2-vmmem-freeze.md](docs/18-wsl2-vmmem-freeze.md) | WSL2 memory freeze fix and .wslconfig setup |
 | [19-joiasmax-repricer-timer.md](docs/19-joiasmax-repricer-timer.md) | JoiasMax repricer systemd timer and service setup |
 | [20-steam-gaming-setup.md](docs/20-steam-gaming-setup.md) | Steam/Proton install, GameMode integration, NTFS library reuse, 4K120 DSC limitation |
