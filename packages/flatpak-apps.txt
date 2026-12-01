@@ -1,2 +1,3 @@
 com.spotify.Client
 io.missioncenter.MissionCenter
+io.github.cosmic_utils.cosmic-ext-applet-clipboard-manager

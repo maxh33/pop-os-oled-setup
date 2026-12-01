@@ -1,0 +1,9 @@
+Some(([
+    "io.github.cosmic_utils.cosmic-ext-applet-clipboard-manager",
+    "com.system76.CosmicAppletAudio",
+    "com.system76.CosmicAppletBluetooth",
+    "com.system76.CosmicAppletNetwork",
+    "com.system76.CosmicAppletPower",
+    "com.system76.CosmicAppletTime",
+    "com.system76.CosmicAppletBattery",
+], []))
