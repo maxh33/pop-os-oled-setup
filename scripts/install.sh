@@ -65,6 +65,8 @@ chmod +x ~/.local/bin/display-verify.sh
 echo "Installing lecture-capture script..."
 cp "$REPO_DIR/configs/obs/lecture-capture.sh" ~/.local/bin/
 chmod +x ~/.local/bin/lecture-capture.sh
+# Transcrição sem CUDA; imagem Docker e modelo: docs/17-obs-localvocal-transcription.md
+install -m 755 "$REPO_DIR/configs/obs/aula-transcrever.py" ~/.local/bin/
 
 # Ensure ~/.bashrc sources ~/.secrets
 if ! grep -q '\.secrets' ~/.bashrc; then
