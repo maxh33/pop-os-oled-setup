@@ -71,6 +71,7 @@ paplay /usr/share/sounds/freedesktop/stereo/complete.oga
 | [36-lg-buddy-wake-key-only.md](docs/36-lg-buddy-wake-key-only.md) | LG Buddy: acender a TV só com Shift/Ctrl (não com movimento do mouse), armadilhas do evdev e do systemd de usuário |
 | [37-tela-sem-sinal-rx6400-edid.md](docs/37-tela-sem-sinal-rx6400-edid.md) | RX 6400 sem EDID na HDMI: `disconnected`, 640x480, forçar conector e `video=` no kernel |
 | [39-cosmic-clipboard-manager.md](docs/39-cosmic-clipboard-manager.md) | COSMIC: histórico da área de transferência (applet), variável de data control e o que ela expõe |
+| [40-printscreen-portal-boot.md](docs/40-printscreen-portal-boot.md) | COSMIC: Print Screen sem efeito após o boot (`PortalNotFound`, portal subiu sem tela) |
 
 ## Key Fix Summary
 
