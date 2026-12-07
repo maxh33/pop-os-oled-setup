@@ -168,6 +168,37 @@ To ensure 100% reliable wake-up:
 1. **WOL Burst on Subnet Broadcast:** Send a burst of 3 magic packets (0.3s apart) targeted to the subnet broadcast (e.g. `192.168.X.255`) to prevent packet loss across local network switches or virtual interfaces.
 2. **Adaptive Retry Loop:** After an initial 4s settling delay, attempt `set_input` in a loop (up to 7 attempts with 2s intervals). As soon as EWS is ready, the input switches immediately and the loop terminates cleanly.
 
+### Hardening: desligamento a prova de falhas (07/12/2026)
+
+Contexto: a B3 e OLED e nao pode ficar ligada sem uso. Em 06/12 o desligamento nao funcionou e nao havia como saber o motivo,
+porque o journal do usuario rotaciona em poucas horas e o `Screen_Off` original nao tinha timeout, verificacao nem aviso.
+
+Achados:
+
+- `LG_Buddy.service` e `LG_Buddy_wake.service` (sistema) estavam **desativados**: o `ExecStop` do shutdown nunca rodava.
+  Correcao (sudo, o `--now` e necessario, senao so vale depois do proximo boot): `sudo systemctl enable --now LG_Buddy.service LG_Buddy_wake.service`.
+- `Screen_Off` disparava uma vez so; se o websocket falhasse naquele instante, a TV ficava ligada ate nova ociosidade.
+
+Mudancas (scripts em `configs/lg-buddy/bin/`, deploy em `~/.local/bin/`):
+
+- `LG_Buddy_Screen_Off`: `timeout -k 3 15` em cada chamada a TV, ate 5 tentativas, confere `get_power_state` depois de cada `power_off`,
+  distingue "TV inalcancavel" (so aviso no log) de "TV continua Active" (falha), grava em `~/.local/state/lg-buddy/events.log`.
+  Na falha final: marca o arquivo de estado (Shift/Ctrl passa a fechar o fallback), abre uma **janela preta em tela cheia**
+  (kitty, classe `lg-buddy-black`, cobre painel e dock; pixel preto no OLED nao gasta) e envia notificacao que expira em 30 s
+  (nunca persistente na tela). `lg-buddy-wake.sh` fecha a janela no Shift/Ctrl.
+- `LG_Buddy_Screen_Monitor`: `swayidle` com reforcos em +5, +20 e +50 min alem do timeout principal (o `Screen_Off` e idempotente),
+  sem `-w` e com `flock -o` para a janela preta nao herdar o lock.
+- Por que nao cortar o sinal de video: a TV mostraria a tela fixa de "Sem sinal" e nao ha garantia de desligar sozinha.
+
+Limites conhecidos: app segurando o inibidor de ociosidade do Wayland impede o disparo; entrada diferente de HDMI_4 faz o script
+pular por design; TV inalcancavel nao distingue "ja desligada" de "sem rede".
+
+Revisao: auditado pelo agy (`gemini-4-hydrogen-xhigh`, o Opus nao esta mais listado). Achados aplicados: falso "ok" quando `power_off` e
+`get_power_state` falham juntos, estado gravado na falha, urgencia da notificacao, `-k` no timeout e leitura do timeout do COSMIC.
+Descartados por conferencia: corrida com `Screen_On` (o `lg-buddy-wake.sh` ja usa o mesmo lock) e DPMS do COSMIC (`screen_off_time` esta em `None`).
+
+Pendencia: `tv-wake-recover.sh` assume a saida `DP-3`; hoje o COSMIC lista `HDMI-A-1` (LG TV SSCR2), entao ele nao faz nada.
+
 ## Reference Configs
 
 Configs saved in `configs/lg-buddy/` use placeholder values (`192.168.X.X`, `XX:XX:XX:XX:XX:XX`). Run `configure.sh` or manually edit after copying.

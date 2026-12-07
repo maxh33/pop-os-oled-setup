@@ -1,37 +1,93 @@
 #!/bin/bash
-
-tv_ip="192.168.X.X"
+# Desliga a TV (B3) por inatividade. Reforcado em 07/12/2026 (auditado pelo agy): timeout em cada chamada, tentativas
+# com verificacao do estado real, log persistente e aviso critico no desktop se a TV continuar ligada.
+tv_ip="192.168.0.155"
 input="HDMI_4"
 STATE_DIR="/run/user/$(id -u)/lg_buddy"
 STATE_FILE="${STATE_DIR}/screen_off_by_us"
-BSCPYLGTV="/usr/bin/LG_Buddy_PIP/bin/bscpylgtvcommand"
+BSCPYLGTV="${LG_BUDDY_BSCPYLGTV:-/home/max/.local/share/lg-buddy-venv/bin/bscpylgtvcommand}"
+LOG_DIR="${LG_BUDDY_LOG_DIR:-$HOME/.local/state/lg-buddy}"
+MAX_ATTEMPTS=5
+PAUSE_SECONDS="${LG_BUDDY_PAUSE:-5}"
 
-# Convert HDMI_4 -> com.webos.app.hdmi4
+log() {
+    mkdir -p "$LOG_DIR"
+    printf '%s screen_off %s\n' "$(date -Is)" "$*" | tee -a "$LOG_DIR/events.log"
+}
+
+tv() { timeout -k 3 15 "$BSCPYLGTV" "$tv_ip" "$@"; }
+
+notify_failure() {
+    gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications \
+        --method org.freedesktop.Notifications.Notify "lg-buddy" 0 "" "TV B3 continua LIGADA" "$1 Veja ${LOG_DIR}/events.log" \
+        '[]' "{'urgency': <byte 1>}" 30000 >/dev/null 2>&1 || log "aviso: gdbus Notify falhou"
+}
+
+# Fallback: se a TV nao desliga, cobre a tela com uma janela preta cheia (pixel preto no OLED nao gasta; cobre painel e dock).
+# Fecha no Shift/Ctrl (lg-buddy-wake.sh) ou quando um reforco conseguir desligar a TV.
+BLACK_CLASS="lg-buddy-black"
+cover_screen() {
+    [ "${LG_BUDDY_NO_COVER:-0}" = 1 ] && return
+    pgrep -f "class=$BLACK_CLASS" >/dev/null && return
+    setsid -f "${LG_BUDDY_KITTY:-$HOME/.local/bin/kitty}" --class="$BLACK_CLASS" --start-as="${LG_BUDDY_START_AS:-fullscreen}" \
+        -o background=#000000 -o foreground=#000000 -o window_padding_width=0 -o confirm_os_window_close=0 \
+        -o hide_window_decorations=yes sh -c 'printf "\033[?25l"; exec sleep infinity' >/dev/null 2>&1
+    log "tela preta cheia aberta (fallback)"
+}
+uncover_screen() { pkill -f "class=$BLACK_CLASS" 2>/dev/null || true; }
+
+if [ ! -x "$BSCPYLGTV" ]; then
+    log "FALHA: bscpylgtvcommand ausente ou sem permissao: $BSCPYLGTV"
+    notify_failure "bscpylgtvcommand nao encontrado."
+    exit 1
+fi
+
+# HDMI_4 -> com.webos.app.hdmi4
 expected_app="com.webos.app.$(echo "$input" | tr '[:upper:]' '[:lower:]' | tr -d '_')"
 
-# Check current TV input
-current_input=$("$BSCPYLGTV" "$tv_ip" get_input 2>/dev/null)
-get_input_rc=$?
-
-if [ $get_input_rc -ne 0 ] || [ -z "$current_input" ]; then
-    # get_input failed (TV off, unreachable, or timeout)
-    # Default: act as before (power_off is idempotent and harmless)
-    echo "Could not query TV input (rc=$get_input_rc). Proceeding with power_off."
-    mkdir -p "$STATE_DIR"
-    "$BSCPYLGTV" "$tv_ip" power_off 2>&1 || \
-        echo "Could not turn TV off (may already be off or unreachable)"
-    touch "$STATE_FILE"
+current_input=$(tv get_input 2>/dev/null)
+input_rc=$?
+current_input=$(tr -d '[:space:]' <<<"$current_input")
+if [ "$input_rc" -eq 0 ] && [ -n "$current_input" ] && [ "$current_input" != "$expected_app" ]; then
+    log "skip: TV na entrada $current_input, nao em $input"
+    rm -f "$STATE_FILE"
     exit 0
 fi
 
-if [ "$current_input" = "$expected_app" ]; then
-    echo "TV is on $input. Turning TV off (screen idle)..."
-    mkdir -p "$STATE_DIR"
-    "$BSCPYLGTV" "$tv_ip" power_off 2>&1 || \
-        echo "Could not turn TV off (may already be off or unreachable)"
-    touch "$STATE_FILE"
-else
-    echo "TV is on $current_input (not $input). Skipping power_off."
-    # Remove stale state file if it exists
-    rm -f "$STATE_FILE"
-fi
+mkdir -p "$STATE_DIR"
+unreachable_attempts=0
+for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
+    tv power_off >/dev/null 2>&1
+    off_rc=$?
+    sleep "$PAUSE_SECONDS"
+    power_state=$(tv get_power_state 2>/dev/null)
+    state_rc=$?
+
+    if [ "$state_rc" -eq 0 ] && ! grep -qiE "['\"]Active['\"]" <<<"$power_state"; then
+        touch "$STATE_FILE"
+        uncover_screen
+        log "ok: TV fora do estado Active na tentativa $attempt ($power_state)"
+        exit 0
+    fi
+    if [ "$state_rc" -ne 0 ] && [ "$off_rc" -eq 0 ]; then
+        touch "$STATE_FILE"
+        uncover_screen
+        log "ok: power_off aceito e websocket fechou na tentativa $attempt (TV em standby)"
+        exit 0
+    fi
+    if [ "$state_rc" -ne 0 ] && [ "$off_rc" -ne 0 ]; then
+        unreachable_attempts=$((unreachable_attempts + 1))
+        if [ "$unreachable_attempts" -ge 2 ]; then
+            touch "$STATE_FILE"
+            log "AVISO: TV inalcancavel (off_rc=$off_rc, state_rc=$state_rc): ja desligada ou sem rede; nao da para confirmar"
+            exit 0
+        fi
+    fi
+    log "tentativa $attempt: TV ainda Active (off_rc=$off_rc, state_rc=$state_rc)"
+done
+
+touch "$STATE_FILE"
+log "FALHA: TV continua ligada apos $MAX_ATTEMPTS tentativas"
+cover_screen
+notify_failure "Nao consegui desliga-la apos ${MAX_ATTEMPTS} tentativas."
+exit 1
