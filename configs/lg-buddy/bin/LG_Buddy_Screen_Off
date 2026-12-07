@@ -36,6 +36,42 @@ cover_screen() {
 }
 uncover_screen() { pkill -f "class=$BLACK_CLASS" 2>/dev/null || true; }
 
+# KVM: o notebook pode estar usando a mesma HDMI_4 da TV. Pula o desligamento SO quando as duas evidencias dizem que o
+# Linux nao esta ativo no KVM: (1) EDID da saida HDMI ilegivel (sem link de video) e (2) nenhum periferico do KVM no USB
+# (receptores Logitech/Keychron e webcam, que o KVM troca junto com o video). Qualquer duvida ou evidencia de Linux ativo
+# segue para o desligamento normal, para a TV nunca ficar ligada por falha desta deteccao.
+KVM_USB_IDS="${LG_BUDDY_KVM_USB_IDS:-046d:c539 3434:d030 046d:0825}"
+DRM_DIR="${LG_BUDDY_DRM_DIR:-/sys/class/drm}"
+USB_DIR="${LG_BUDDY_USB_DIR:-/sys/bus/usb/devices}"
+# Retorna 0 (Linux ativo ou duvida) ou 1 (KVM comprovadamente no outro equipamento). Leitura so de sysfs: sem fork
+# externo que possa travar com USB instavel e sem depender de PATH/locale.
+kvm_on_linux() {
+    local edid_file usb_dir vendor product edid_bytes connectors=0 usb_devices=0
+    for edid_file in "$DRM_DIR"/card*-HDMI-A-*/edid "$DRM_DIR"/card*-DP-*/edid; do
+        [ -e "$edid_file" ] || continue
+        [ -r "$edid_file" ] || return 0
+        connectors=1
+        edid_bytes=$(LC_ALL=C head -c 128 "$edid_file" 2>/dev/null | LC_ALL=C wc -c) || return 0
+        [[ "$edid_bytes" =~ ^[[:space:]]*[0-9]+$ ]] || return 0
+        [ "$edid_bytes" -gt 0 ] && return 0
+    done
+    [ "$connectors" -eq 1 ] || return 0   # nenhum conector legivel: nao da para afirmar que o Linux saiu
+    for usb_dir in "$USB_DIR"/*; do
+        [ -r "$usb_dir/idVendor" ] && [ -r "$usb_dir/idProduct" ] || continue
+        usb_devices=1
+        IFS= read -r vendor <"$usb_dir/idVendor" 2>/dev/null || return 0
+        IFS= read -r product <"$usb_dir/idProduct" 2>/dev/null || return 0
+        case " $KVM_USB_IDS " in *" $vendor:$product "*) return 0 ;; esac
+    done
+    [ "$usb_devices" -eq 1 ] || return 0  # sysfs USB inacessivel: duvida
+    return 1
+}
+
+if ! kvm_on_linux; then
+    log "skip: KVM no outro equipamento (sem EDID e sem perifericos USB do KVM); TV deixada como esta"
+    exit 0
+fi
+
 if [ ! -x "$BSCPYLGTV" ]; then
     log "FALHA: bscpylgtvcommand ausente ou sem permissao: $BSCPYLGTV"
     notify_failure "bscpylgtvcommand nao encontrado."
@@ -57,6 +93,10 @@ fi
 mkdir -p "$STATE_DIR"
 unreachable_attempts=0
 for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
+    if ! kvm_on_linux; then
+        log "skip: KVM foi para o outro equipamento durante o desligamento (tentativa $attempt); TV deixada como esta"
+        exit 0
+    fi
     tv power_off >/dev/null 2>&1
     off_rc=$?
     sleep "$PAUSE_SECONDS"

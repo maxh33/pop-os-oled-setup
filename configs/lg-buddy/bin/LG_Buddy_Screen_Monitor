@@ -10,11 +10,15 @@ fi
 IDLE_TIMEOUT="${IDLE_TIMEOUT:-600}"
 LOCK="/run/user/$(id -u)/lg_buddy/lock"; mkdir -p "$(dirname "$LOCK")"
 OFF="flock -o -w 60 $LOCK $HOME/.local/bin/LG_Buddy_Screen_Off"
-echo "Starting LG Buddy Screen Monitor using swayidle (timeout: ${IDLE_TIMEOUT}s, reforcos +5/+20/+50 min). Acordar a TV: so Shift/Ctrl (lg-buddy-key-wake)."
+echo "Starting LG Buddy Screen Monitor using swayidle (timeout: ${IDLE_TIMEOUT}s, reforcos +5/+20/+50 min e a cada 15 min ate +4 h). Acordar a TV: so Shift/Ctrl (lg-buddy-key-wake)."
 # So DESLIGA por inatividade (sem 'resume': mouse nao acende a TV). Screen_Off e idempotente: os timeouts extras
 # repetem o desligamento se o primeiro falhou (TV sem rede, websocket travado) enquanto a inatividade continua.
-exec swayidle \
-    timeout "$IDLE_TIMEOUT" "$OFF" \
-    timeout "$((IDLE_TIMEOUT + 300))" "$OFF" \
-    timeout "$((IDLE_TIMEOUT + 1200))" "$OFF" \
-    timeout "$((IDLE_TIMEOUT + 3000))" "$OFF"
+# A cauda a cada 15 min cobre o KVM no notebook: Screen_Off pula enquanto o Linux nao esta ativo no KVM; se o KVM
+# voltar ao Linux sem ninguem tocar no teclado, o proximo disparo desliga a TV em ate 15 min.
+timeouts=(0 300 1200 3000)
+for extra in $(seq 3900 900 14400); do timeouts+=("$extra"); done
+args=()
+for offset in "${timeouts[@]}"; do
+    args+=(timeout "$((IDLE_TIMEOUT + offset))" "$OFF")
+done
+exec swayidle "${args[@]}"

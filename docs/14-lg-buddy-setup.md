@@ -199,6 +199,20 @@ Descartados por conferencia: corrida com `Screen_On` (o `lg-buddy-wake.sh` ja us
 
 Pendencia: `tv-wake-recover.sh` assume a saida `DP-3`; hoje o COSMIC lista `HDMI-A-1` (LG TV SSCR2), entao ele nao faz nada.
 
+### KVM: nao desligar a TV enquanto o notebook a usa (07/12/2026)
+
+A B3 fica na HDMI_4 de um KVM que alterna entre este desktop e um notebook. O `get_input` da TV nao distingue os dois (ambos
+aparecem como HDMI_4), entao o Linux ocioso desligava a TV que o notebook estava usando.
+
+Sinal medido ao trocar o KVM para o notebook, no mesmo instante: `amdgpu: Failed to read EDID` na HDMI-A-1, o hub USB do KVM
+(porta `5-3.1.3`: receptor Logitech `046d:c539`, Keychron Link `3434:d030`, webcam `046d:0825`) desconecta, e
+`/sys/class/drm/card0-HDMI-A-1/edid` passa a 0 bytes (o `status` continua `connected`, nao serve como sinal).
+
+`LG_Buddy_Screen_Off` so pula o desligamento quando as DUAS evidencias indicam Linux inativo no KVM (EDID ilegivel e nenhum desses
+IDs no sysfs USB); qualquer duvida (conector ausente, sysfs ilegivel) segue para o desligamento normal. A checagem repete antes de
+cada `power_off`. O `swayidle` ganhou disparos a cada 15 min ate +4 h para a TV desligar se o KVM voltar ao Linux sem ninguem
+tocar no teclado. Auditado pelo agy; limite conhecido: dongle trocado por outro modelo exige atualizar `LG_BUDDY_KVM_USB_IDS`.
+
 ## Reference Configs
 
 Configs saved in `configs/lg-buddy/` use placeholder values (`192.168.X.X`, `XX:XX:XX:XX:XX:XX`). Run `configure.sh` or manually edit after copying.
